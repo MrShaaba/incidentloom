@@ -52,3 +52,7 @@ The total event count covers the full store. Incident and source summaries cover
 - Repeated IDs with identical content are idempotent. Conflicting copies reject. Imported strings are escaped in the interface, and bounded writes affect only the local store.
 
 Future work includes incident reopening, topology snapshots effective at event time, dependency uncertainty, redundant providers, rollback evidence and competing cause explanations. These are not implemented. This prototype has not been validated for production use.
+
+## License
+
+MIT. See `LICENSE`.
