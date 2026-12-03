@@ -4,15 +4,17 @@ import json
 import sqlite3
 from collections import deque
 
-SOURCES = ('CloudWatch', 'Config', 'SecurityHub', 'ServiceNow')
-SIGNALS = ('latency', 'unavailable', 'capacity', 'config_change', 'deployment', 'finding')
-CATEGORIES = {'latency': 'performance', 'unavailable': 'availability', 'capacity': 'capacity', 'config_change': 'change', 'deployment': 'change', 'finding': 'posture'}
+SCHEMA = 'incidentloom-reliability-v2'
+SOURCE_SIGNALS = {'Application Metrics': 'latency', 'Health Probe': 'unavailable',
+                  'Capacity Monitor': 'capacity', 'Deployment Log': 'deployment'}
+SOURCES = tuple(SOURCE_SIGNALS)
+SIGNALS = tuple(SOURCE_SIGNALS.values())
+CATEGORIES = {'latency': 'performance', 'unavailable': 'availability', 'capacity': 'capacity', 'deployment': 'change'}
 RESPONSES = {
     'performance': ['Compare latency before and after the candidate change.', 'Inspect upstream database and edge health before changing application capacity.'],
     'availability': ['Confirm the service outage with an independent health observation.', 'Review affected consumers and recovery options with the service owner.'],
     'capacity': ['Inspect utilization and saturation evidence for the resource.', 'Check limits and demand changes before proposing a scale adjustment.'],
     'change': ['Review the change scope and expected effect with its owner.', 'Correlate subsequent health evidence; a change alone does not establish an incident.'],
-    'posture': ['Validate the finding and affected resource inventory.', 'Send to the responsible reviewer; do not infer an operational outage.'],
 }
 FIELDS = ('id', 'ts', 'source', 'service', 'resource', 'signal', 'severity', 'change_id')
 BASE = 1796256000
@@ -61,6 +63,8 @@ def normalize(event):
         raise ValueError('Severity must be integer 1–4 (1 is highest)')
     if e['source'] not in SOURCES or e['signal'] not in SIGNALS:
         raise ValueError('Unknown source or signal')
+    if SOURCE_SIGNALS[e['source']] != e['signal']:
+        raise ValueError('Signal does not match its observation source')
     if INVENTORY.get(e['resource']) != e['service']:
         raise ValueError('Resource is missing from inventory or belongs to another service')
     category = CATEGORIES[e['signal']]
@@ -73,6 +77,13 @@ def normalize(event):
 def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
+    # Keep incompatible saved data intact and require a new database path.
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    schema = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone() if 'meta' in tables else None
+    populated = 'events' in tables and db.execute('SELECT 1 FROM events LIMIT 1').fetchone()
+    if (schema and schema[0] != SCHEMA) or (populated and not schema):
+        db.close()
+        raise ValueError('Incompatible event database. Use a new --db path or regenerate a reliability-v2 archive; existing data was not changed.')
     db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA busy_timeout=10000')
     db.executescript('''CREATE TABLE IF NOT EXISTS events(
@@ -83,6 +94,8 @@ def connect(path):
       CREATE INDEX IF NOT EXISTS incident_idx ON events(incident,ts);
       CREATE INDEX IF NOT EXISTS resource_time ON events(resource,ts);
       CREATE INDEX IF NOT EXISTS source_time ON events(source,ts DESC);''')
+    db.execute('INSERT OR IGNORE INTO meta VALUES(?,?)', ('schema', SCHEMA))
+    db.commit()
     return db
 
 def insert(db, event):
@@ -104,8 +117,8 @@ def analyze(db, event):
             c.update(distance=hops, seconds_before=event['ts']-row['ts'], reason=f"{'Same resource' if not hops else str(hops)+' dependency hop(s) upstream'}; change precedes alert within 30 minutes")
             candidates.append(c)
     candidates.sort(key=lambda c: (c['distance'], c['seconds_before'], c['id']))
-    # Posture/config observations do not themselves assert an operational outage.
-    if event['category'] in ('change', 'posture'):
+    # A deployment record alone does not establish an operational outage.
+    if event['category'] == 'change':
         candidates = []
     root = candidates[0]['resource'] if candidates else event['resource']
     return {'event': dict(event), 'candidates': candidates[:12], 'affected': impacted(root), 'rootCandidate': root if candidates else None,
@@ -118,15 +131,12 @@ def synthetic_event(i, seed=42):
     phase = i % 64
     ts = BASE + i // 8
     resource = f'api-{group}'
-    source, signal, severity, change = 'CloudWatch', 'latency', 2, ''
-    if phase == 0:
-        resource, source, signal, severity, change = f'db-{group}', 'ServiceNow', 'deployment', 3, f'CHG-{i//64:08}'
-    elif phase in (1, 2, 3):
-        source, signal, severity = 'Config', 'config_change', 4
-    elif phase % 17 == 0:
-        source, signal, severity = 'SecurityHub', 'finding', 3
-    elif phase % 7 == 0:
-        signal, severity = 'capacity', 3
+    source, signal, severity, change = 'Application Metrics', 'latency', 2, ''
+    if phase in (0, 1, 2, 3):
+        resource = f'db-{group}' if phase == 0 else resource
+        source, signal, severity, change = 'Deployment Log', 'deployment', 4, f'DEP-{i:010}'
+    elif phase % 7 == 0 or phase % 17 == 0:
+        source, signal, severity = 'Capacity Monitor', 'capacity', 3
     elif phase % 11 == 0:
-        signal, severity = 'unavailable', 1
+        source, signal, severity = 'Health Probe', 'unavailable', 1
     return dict(zip(FIELDS, (f'evt-{i:010}', ts, source, f'service-{group}', resource, signal, severity, change)))

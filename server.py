@@ -17,13 +17,13 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path=='/api/overview':
                     recent=[dict(r) for r in db.execute('SELECT * FROM events ORDER BY ts DESC LIMIT 2000')]
                     count=db.execute('SELECT count(*) FROM events').fetchone()[0]
-                    self.reply({'total':count,'recentWindow':len(recent),'recentIncidents':len({e['incident'] for e in recent if e['category'] not in ('change','posture')}),'sources':{s:sum(e['source']==s for e in recent) for s in SOURCES},'topology':topology()});return
+                    self.reply({'total':count,'recentWindow':len(recent),'recentIncidents':len({e['incident'] for e in recent if e['category'] != 'change'}),'sources':{s:sum(e['source']==s for e in recent) for s in SOURCES},'topology':topology()});return
                 if url.path=='/api/events':
                     source=q.get('source',[''])[0];conditions=[];args=[]
                     if source:
                         if source not in SOURCES:raise ValueError('Unknown source')
                         conditions.append('source=?');args.append(source)
-                    if q.get('noise',['0'])[0]!='1':conditions.append("category NOT IN ('change','posture')")
+                    if q.get('noise',['0'])[0]!='1':conditions.append("category != 'change'")
                     where=' WHERE '+' AND '.join(conditions) if conditions else ''
                     self.reply([dict(r) for r in db.execute('SELECT * FROM events'+where+' ORDER BY ts DESC,id LIMIT 120',args)]);return
                 if url.path=='/api/incident':
@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,sqlite3.Error) as e:self.reply({'error':str(e)},400)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=4330);p.add_argument('--db',default=str(ROOT/'.artifacts/demo.db'));a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=4330);p.add_argument('--db',default=str(ROOT/'.artifacts/demo-reliability-v2.db'));a=p.parse_args()
     path=Path(a.db);path.parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
         if not db.execute('SELECT 1 FROM events LIMIT 1').fetchone():

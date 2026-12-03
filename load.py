@@ -1,19 +1,25 @@
 """Stream a generated archive into indexed SQLite. Run while server is stopped."""
 import argparse,csv,gzip,hashlib,json,sqlite3,time
 from pathlib import Path
-from engine import connect, normalize, FIELDS
+from engine import connect, normalize, FIELDS, SCHEMA
 
 def load(archive, output):
     archive,output=Path(archive),Path(output)
     if output.exists(): raise ValueError('Database exists; use a new output path')
     manifest=json.loads(archive.with_suffix(archive.suffix+'.manifest.json').read_text())
+    if manifest.get('schema') != SCHEMA:
+        raise ValueError('Incompatible archive schema; regenerate with the current generator')
     with archive.open('rb') as stream:
         if hashlib.file_digest(stream,'sha256').hexdigest()!=manifest['sha256']: raise ValueError('Archive hash mismatch')
     output.parent.mkdir(parents=True,exist_ok=True)
-    temporary=output.with_suffix('.loading');start=time.monotonic();db=sqlite3.connect(temporary)
+    temporary=output.with_suffix('.loading')
+    if temporary.exists(): raise ValueError('Temporary database exists; use a new output path')
+    start=time.monotonic();db=sqlite3.connect(temporary)
     try:
         db.execute('PRAGMA journal_mode=OFF');db.execute('PRAGMA synchronous=OFF')
         db.execute('CREATE TABLE events(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, source TEXT, service TEXT, resource TEXT, signal TEXT, severity INTEGER, change_id TEXT, category TEXT, incident TEXT)')
+        db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)')
+        db.execute('INSERT INTO meta VALUES(?,?)',('schema',SCHEMA))
         total=0;batch=[]
         with gzip.open(archive,'rt',newline='') as stream:
             rows=csv.DictReader(stream)

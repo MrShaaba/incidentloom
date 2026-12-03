@@ -1,11 +1,10 @@
-# Observed validation — 3 December 2026
+# Reliability-v2 validation — 3 December 2026
 
-- Eight Python unit tests pass: idempotent/conflicting duplicates; upstream/time-qualified candidates; unknown causes; cycle-safe impact traversal; event-time grouping; category-specific human response plans; malformed input; reproducible archive and hash-verified streaming import.
-- Generated exactly 10,000,000 synthetic CSV records, imported and validated all ten million, built SQLite indexes and served the full database to the browser.
-- Compressed archive: 60,966,878 bytes. SHA-256: `8cca7bd5758393c3eef01b81912ba18f9a8158f628f77517f2a7a94bc43f34d5`.
-- Observed Mac generation: 11.534 seconds. Full import/indexing: 60.57 seconds. SQLite database: 2,096,381,952 bytes. These single local observations are not sandbox performance guarantees.
-- A warm local request sampled overview at 0.0392 seconds, recent events at 0.0012 seconds and an investigation at 0.0010 seconds. The dashboard uses bounded recent queries and a fixed 32-resource inventory.
-- Browser checks covered full-store count, hidden/opted-in posture noise, unknown cause for posture observations, event investigation/impact, response checklist and JSON evidence export. No external browser requests or page exceptions were observed. Desktop and fresh 390-pixel mobile views were inspected.
-- No live AWS/ServiceNow payloads, actual incidents, automatic remediation or real causal diagnosis were exercised. The normalized schema is a fixture contract, not certified vendor interoperability. Target Linux runtime and upload limits remain unverified.
+- All 13 Python tests pass. Coverage includes upstream/time-qualified deployment candidates, unknown causes, deployment context versus health incidents, source/signal validation, event-time grouping, duplicate handling, cycle-safe impact, response plans, archive integrity, incompatible archive rejection, preservation of incompatible databases, versioned database reopening and HTTP source filters/counts.
+- Generated and validated exactly 10,000,000 synthetic reliability-v2 records, imported all rows and built the SQLite indexes.
+- Compressed archive: 62,807,183 bytes. SHA-256: `e4b49bc91960c45f12143a38045149bf3b10b27f7dbaf9c6d82d10b77645c453`.
+- Observed generation: 12.482 seconds. Import/indexing: 62.72 seconds. Database: 2,264,735,744 bytes. These are individual observations on this Mac, not target-environment guarantees.
+- Local Chrome checks passed against the full store: dashboard count, deployment opt-in, unknown cause for deployment-only records, investigation/impact display and JSON export. No external requests, page exceptions or mobile horizontal overflow were observed. The 390-pixel mobile screenshot was inspected.
+- The active model has four fictional observation sources: Application Metrics, Health Probe, Capacity Monitor and Deployment Log. No live platform, real incident, automatic remediation or confirmed causal diagnosis was tested. Target Linux execution remains unverified.
 
-Logs, screenshots, generated datasets and the development database are under ignored `.artifacts/`; the handoff package carries the compressed dataset and manifest, not the large SQLite database.
+The dataset, database, logs and screenshots remain local under ignored `.artifacts/` directories. Older generated files and handoff archives are preserved snapshots and are not part of this model. Use the current generator and versioned filenames in the README to reproduce the current dataset.

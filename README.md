@@ -1,46 +1,54 @@
 # IncidentLoom
 
-A local operational-resilience workbench: synthetic CloudWatch, Config, Security Hub and ServiceNow-shaped records become categorized local incident groups, traceable change candidates and a dependency-impact diagram. This is an independent prototype inspired by the user's operations workflow; it does not copy AWS DevOps Agent code or connect to AWS or ServiceNow.
+An offline service-reliability simulator. Explore invented application latency, availability, capacity and deployment events; group related observations; inspect possible causes and the services affected through their dependencies. All records describe fictional services. No external platform or account is required.
 
-## Open the workbench
+## Run locally
 
-Requires Python 3.11+ with SQLite. No pip packages, internet, AI model, credentials or cloud service is needed.
+Requires Python 3.11+ with SQLite. No packages, network connection or model runtime is needed.
 
 ```sh
 python3 server.py
 ```
 
-Open http://localhost:4330. The first launch creates 4,096 synthetic records in `.artifacts/demo.db`. The server binds to loopback. Paste a normalized JSON alert in the interface, inspect the incident and export its evidence. Real vendor payload adapters are not implemented; source labels identify fixture conventions, not working integrations.
+Open http://localhost:4330. First launch creates 4,096 synthetic events in `.artifacts/demo-reliability-v2.db`. The server binds to loopback. Select an observation, inspect its dependency diagram, review deployment candidates or export the investigation as JSON.
 
 ```sh
 python3 -m unittest -v test_engine.py
 ```
 
-## The ten-million-event dataset
+## Observation model
 
-The delivered bulk archive is in `.artifacts/events-10m.csv.gz` on the development machine and `bulk/` in the separate offline handoff bundle. It contains exactly 10,000,000 generated rows, not scraped public data. No people, email addresses, credentials or real account identifiers are used. The seed and SHA-256 are in its adjacent manifest. Generation uses fixed gzip timestamps, so content is reproducible.
+| Source | Signal | Category | Meaning |
+| --- | --- | --- | --- |
+| Application Metrics | `latency` | performance | An application response-time observation |
+| Health Probe | `unavailable` | availability | A synthetic failed availability check |
+| Capacity Monitor | `capacity` | capacity | A resource saturation observation |
+| Deployment Log | `deployment` | change | A release record used as possible explanatory context |
 
-To generate a fresh archive and load it, use paths that do not already exist:
+A source accepts only its matching signal. Deployment records are hidden from the default inbox and excluded from the health-incident count; select **Include deployment records** to inspect them. A deployment alone does not establish an outage.
+
+Paste a JSON event using exactly these fields: `id`, `ts` (Unix seconds), `source`, `service`, `resource`, `signal`, `severity` (1–4, with 1 highest) and `change_id` (release reference or empty string). The interface provides a working example. Service and resource must belong to the built-in inventory.
+
+## Ten-million-event workload
+
+The generator produces repeatable invented records using a fixed seed and gzip timestamp. The manifest identifies `incidentloom-reliability-v2` and records the row count and SHA-256. It contains no public dataset or personal records.
 
 ```sh
-python3 generate.py --rows 10000000 --seed 42 --out .artifacts/events-10m.csv.gz
-python3 load.py .artifacts/events-10m.csv.gz --out .artifacts/events-10m.db
-python3 server.py --db .artifacts/events-10m.db --port 4330
+python3 generate.py --rows 10000000 --seed 42 --out .artifacts/reliability-v2-10m.csv.gz
+python3 load.py .artifacts/reliability-v2-10m.csv.gz --out .artifacts/reliability-v2-10m.db
+python3 server.py --db .artifacts/reliability-v2-10m.db --port 4330
 ```
 
-Stop the demo server before starting another on the same port, or choose `--port 4340`. The loader validates the archive hash, fields and count, streams batches into a temporary SQLite file and promotes it only after successful indexing. Allow several GB of disk for the database and its indexes. The dashboard queries bounded recent windows; the total count is all records, while incident/source summaries explicitly cover the latest 2,000. This tests bulk storage and lookup, not a ten-million-node graph.
+Choose new output paths when files already exist. Stop the demo server before using the same port, or choose another port. Allow several GB of disk for the database and indexes. The loader validates the manifest version, archive hash, row count and every event before publishing the database. Archived data and database files from earlier model versions are incompatible; regenerate them. Existing files are preserved, never silently relabeled.
 
-## Rules and evidence contract
+The total event count covers the full store. Incident and source summaries cover the latest 2,000 events, and the inbox returns at most 120 matches. The graph models 32 resources across eight services. Ten million events test ingestion and lookup, not ten million independent dependency graphs.
 
-- Incident grouping: service + category + fixed five-minute event-time bucket. Arrival order does not affect membership. Adjacent windows are separate; this is not session clustering.
-- The supported signals map deterministically to performance, availability, capacity, change or posture. Severity 1 is highest. A local `INC-` identifier is derived from the group key; it is not a ServiceNow incident number.
-- A potential cause must be a change on the same resource or a dependency upstream, at or before the alert within 30 minutes. Rank by dependency distance, then time gap, then ID. These are hypotheses, not confirmed RCA or calibrated probabilities.
-- If no candidate meets the rules, cause remains unknown. Posture/change observations do not themselves establish outages. Noise is hidden by default and can be included in the inbox.
-- Impact follows reverse dependency edges. Traversal handles cycles; this first model assumes hard dependencies and has no redundancy/quorum semantics. The inventory has eight synthetic services and 32 resources.
-- Event IDs are idempotent only when content is identical. Conflicting duplicates fail. Input resources must match the declared service inventory. The browser escapes imported strings; bounded same-origin writes affect only the local SQLite store.
+## Correlation rules and limits
 
-## Useful next engineering work
+- Group health observations by service, category and a fixed five-minute event-time window. Local `INC-` IDs are derived from this key, so late arrival does not change membership.
+- A possible cause must be a deployment on the same resource or an upstream dependency, occurring at or before the observation within 30 minutes. Rank by dependency distance, elapsed time and event ID.
+- Candidates are hypotheses, not confirmed root causes. Missing evidence leaves the cause unknown. Suggested response steps are for human review; the simulator executes no remediation.
+- Impact traversal handles cycles but assumes hard dependencies, without redundancy or quorum semantics.
+- Repeated IDs with identical content are idempotent. Conflicting copies reject. Imported strings are escaped in the interface, and bounded writes affect only the local store.
 
-Real payload normalization with versioned fixtures; incident lifecycle/reopening; topology snapshots effective at event time; dependency uncertainty and redundancy; change rollback evidence; competing cause explanations; bounded replay across late arrivals. These are product gaps, not delivered features.
-
-This prototype has not been validated for production use or vendor equivalence. Its cause candidates do not establish confirmed causal diagnoses.
+Future work includes incident reopening, topology snapshots effective at event time, dependency uncertainty, redundant providers, rollback evidence and competing cause explanations. These are not implemented. This prototype has not been validated for production use.
